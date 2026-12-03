@@ -15,8 +15,9 @@ Open `index.html` in a browser, or serve the folder with any static host (GitHub
   - Drag into the goal mouth to shoot.
   - Hold anywhere else, or use WASD or the arrow keys, to run. Space kicks towards the mouse.
   - Better-rated players are faster and more accurate. Better defences press and tackle harder, and their keepers save more.
-- **Star players:** earn Coaching Credits (CC) from wins, home crowds, press conferences and season bonuses. Spend them on players from the transfer list, which refreshes every round and includes ★ marquee players. Signings must also fit the wage budget. You can sell players for CC.
-- **Facilities:** Training (XP and development), Medical (injuries), Stadium (wage budget and CC) and Scouting (better transfer targets and youth). Each goes up to level 5.
+- **Star players:** earn Coaching Credits (CC) from wins, home crowds, press conferences and season bonuses. Spend them on players from the transfer list, which refreshes every round and includes ★ marquee players. You can sell players for CC.
+- **Wages:** the budget starts 50% above your starting wage bill. It rises 10% for each stadium level and grows every summer: 4% as standard, more if you hit the board's objective or win the league. It's a soft cap: you can go up to 15% over budget, but every match over budget costs 1 CC per 5% overspend. Star wages top out around £350k a week for a 95-rated player.
+- **Facilities:** Training (XP and development), Medical (injuries), Stadium (+10% wage budget per level and extra CC) and Scouting (better transfer targets and youth). Each goes up to level 5.
 - **Squad life:**
   - Players gain XP and level up towards their potential.
   - Players get injured, age, and retire.

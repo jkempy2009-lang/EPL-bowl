@@ -20,7 +20,7 @@ var L = (function () {
   var FACILITIES = {
     training: { label: "Training Ground", desc: "Players gain XP faster and develop more each summer." },
     medical:  { label: "Medical Centre",  desc: "Fewer injuries and quicker recoveries." },
-    stadium:  { label: "Stadium",         desc: "Bigger wage budget and extra coaching credits from home crowds." },
+    stadium:  { label: "Stadium",         desc: "+10% wage budget per level and extra coaching credits from home crowds." },
     scouting: { label: "Scouting Network", desc: "Better players appear on the transfer list and in youth intakes." }
   };
 
@@ -35,7 +35,7 @@ var L = (function () {
   function genName() { return pick(FIRST_NAMES) + " " + pick(LAST_NAMES); }
   function shortName(n) { var p = n.split(" "); return p.length > 1 ? p[0][0] + ". " + p.slice(1).join(" ") : n; }
 
-  function wageFor(ovr) { return Math.round(Math.pow(2, (ovr - 60) / 7) * 20); } // £k per week
+  function wageFor(ovr) { return Math.round(Math.pow(2, (ovr - 60) / 8.5) * 20); } // £k per week (95 OVR ≈ £350k)
   function costFor(ovr, age) {
     var c = Math.pow(Math.max(0, ovr - 58) / 5, 1.6) + 1;
     if (age <= 22) c *= 1.15; else if (age >= 31) c *= 0.7;
@@ -212,7 +212,7 @@ var L = (function () {
 
   function newGame(clubId, difficulty) {
     var G = {
-      version: 1, season: 2026, round: 0, clubId: clubId, difficulty: difficulty || "normal",
+      version: 2, season: 2026, round: 0, clubId: clubId, difficulty: difficulty || "normal",
       nextId: 1, cc: 6, morale: 65, history: [], news: [], formMod: {},
       facilities: { training: 1, medical: 1, stadium: 1, scouting: 1 }
     };
@@ -221,7 +221,7 @@ var L = (function () {
     var club = clubById(G, clubId);
     G.fans = club.fans;
     G.squad = genSquad(G, club);
-    G.wageBase = Math.round(G.squad.reduce(function (s, p) { return s + p.wage; }, 0) * 1.08);
+    G.wageBase = Math.round(wageBill(G) * WAGE_HEADROOM);
     G.objective = objectiveFor(rankOfClub(G.clubs, clubId));
     startSeason(G);
     return G;
@@ -238,8 +238,25 @@ var L = (function () {
     G.seasonOver = false;
   }
 
-  function wageBudget(G) { return Math.round(G.wageBase * (1 + 0.06 * (G.facilities.stadium - 1))); }
+  // Wage structure: a generous budget (50% above the starting bill), +10% per stadium level,
+  // growing each season with success. It is a SOFT cap: you may overspend up to 115% of the
+  // budget, but every match over budget costs coaching credits (1 CC per 5% over).
+  var WAGE_HEADROOM = 1.5, WAGE_HARD = 1.15;
+  function wageBudget(G) { return Math.round(G.wageBase * (1 + 0.1 * (G.facilities.stadium - 1))); }
+  function wageLimit(G) { return Math.round(wageBudget(G) * WAGE_HARD); }
   function wageBill(G) { return G.squad.reduce(function (s, p) { return s + p.wage; }, 0); }
+  function overspendFee(G) { var o = wageBill(G) / wageBudget(G) - 1; return o > 0 ? Math.ceil(o * 100 / 5) : 0; }
+  function overspendFeeWith(G, extra) { var o = (wageBill(G) + extra) / wageBudget(G) - 1; return o > 0 ? Math.ceil(o * 100 / 5) : 0; }
+
+  // Upgrade saves made before the wage rework.
+  function migrate(G) {
+    if ((G.version || 1) >= 2) return G;
+    G.squad.forEach(function (p) { if (p.wage > 10) p.wage = wageFor(p.ovr); });
+    (G.market || []).forEach(function (p) { p.wage = wageFor(p.ovr); });
+    G.wageBase = Math.round(wageBill(G) * WAGE_HEADROOM);
+    G.version = 2;
+    return G;
+  }
 
   function refreshMarket(G) {
     var sc = G.facilities.scouting, list = [];
@@ -338,7 +355,9 @@ var L = (function () {
     var ccGain = res === "W" ? 3 : res === "D" ? 1 : 0;
     if (home && G.fans >= 70) ccGain += 1;
     if (home && G.facilities.stadium >= 4) ccGain += 1;
-    G.cc += ccGain; rep.ccEarned = ccGain;
+    var fee = overspendFee(G);
+    if (fee) { ccGain -= fee; rep.notes.push("Wage overspend: -" + fee + " CC"); }
+    G.cc = Math.max(0, G.cc + ccGain); rep.ccEarned = ccGain;
     G.morale = clamp(G.morale + (res === "W" ? 6 : res === "D" ? 0 : -7), 5, 100);
     G.fans = clamp(G.fans + (res === "W" ? 2 : res === "D" ? 0 : -3), 5, 100);
 
@@ -373,7 +392,7 @@ var L = (function () {
   function canSign(G, p) {
     if (G.squad.length >= SQUAD_MAX) return "Squad is full (" + SQUAD_MAX + "). Sell someone first.";
     if (G.cc < p.cost) return "Not enough coaching credits.";
-    if (wageBill(G) + p.wage > wageBudget(G)) return "Over the wage budget. Sell a player or upgrade the stadium.";
+    if (wageBill(G) + p.wage > wageLimit(G)) return "Would break the wage limit (115% of budget). Sell a player or upgrade the stadium.";
     return null;
   }
   function sign(G, id) {
@@ -410,6 +429,9 @@ var L = (function () {
     var sacked = G.objective.pos === 17 ? pos >= 18 : pos > G.objective.pos + 5;
     var bonus = pos === 1 ? 20 : pos <= 4 ? 10 : pos <= G.objective.pos ? 6 : 2;
     G.cc += bonus;
+    // The board raises the wage budget every summer, more after a good season.
+    var growth = 1.04 + (pos <= G.objective.pos ? 0.06 : 0) + (pos === 1 ? 0.05 : 0);
+    G.wageBase = Math.round(G.wageBase * growth);
     // Ageing, development and retirements
     var changes = [], retired = [];
     G.squad.forEach(function (p) {
@@ -450,7 +472,7 @@ var L = (function () {
     var lastObjective = G.objective;
     G.objective = objectiveFor(newRank);
     startSeason(G);
-    return { rec: rec, sacked: sacked, bonus: bonus, changes: changes, retired: retired, youth: youth, lastObjective: lastObjective };
+    return { rec: rec, sacked: sacked, bonus: bonus, wageGrowth: Math.round((growth - 1) * 100), changes: changes, retired: retired, youth: youth, lastObjective: lastObjective };
   }
 
   return {
@@ -460,7 +482,7 @@ var L = (function () {
     sortedTable: sortedTable, position: position, userFixture: userFixture, lambdas: lambdas,
     prepareMatch: prepareMatch, resolveOppAttack: resolveOppAttack, simUserAttack: simUserAttack,
     recordUserGoal: recordUserGoal, finishMatch: finishMatch, applyPress: applyPress,
-    wageBudget: wageBudget, wageBill: wageBill, canSign: canSign, sign: sign, sell: sell, sellValue: sellValue,
+    wageBudget: wageBudget, wageBill: wageBill, wageLimit: wageLimit, overspendFee: overspendFee, overspendFeeWith: overspendFeeWith, migrate: migrate, canSign: canSign, sign: sign, sell: sell, sellValue: sellValue,
     upgrade: upgrade, upgradeCost: upgradeCost, endSeason: endSeason, simMatch: simMatch,
     expectedGoals: expectedGoals, costFor: costFor
   };

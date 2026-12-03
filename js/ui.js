@@ -8,7 +8,7 @@
 
   // ---------- save / load ----------
   function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
-  function load() { try { var s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+  function load() { try { var s = localStorage.getItem(SAVE_KEY); return s ? L.migrate(JSON.parse(s)) : null; } catch (e) { return null; } }
 
   function show(id) {
     Array.prototype.forEach.call(document.querySelectorAll(".screen"), function (s) { s.classList.toggle("active", s.id === id); });
@@ -33,6 +33,11 @@
   function ordinal(n) { var s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
   function formHtml(f) { return '<span class="form">' + f.map(function (r) { return '<span class="' + r + '">' + r + "</span>"; }).join("") + "</span>"; }
   function club(id) { return L.clubById(G, id); }
+  function wageLine() {
+    var bill = L.wageBill(G), bud = L.wageBudget(G), fee = L.overspendFee(G);
+    return "Wages <b>" + money(bill) + "</b> / budget " + money(bud) + " (hard limit " + money(L.wageLimit(G)) + ")" +
+      (fee ? " · <span class='bad'>OVER BUDGET: -" + fee + " CC per match</span>" : " · <span class='good'>" + money(bud - bill) + " room</span>");
+  }
   function bar(v, col) { return '<div class="bar"><i style="width:' + v + "%;background:" + col + '"></i></div>'; }
 
   // ---------- title / pick ----------
@@ -132,7 +137,7 @@
     var list = G.squad.slice().sort(function (a, b) { return (order[a.pos] - order[b.pos]) || (b.ovr - a.ovr); });
     var need = 13 - G.facilities.training;
     var html = '<div class="card"><h3>SQUAD (' + G.squad.length + "/" + L.SQUAD_MAX + ")  ·  ATT " + st.att.toFixed(1) + "  ·  DEF " + st.def.toFixed(1) + "</h3>" +
-      '<p class="muted">The best XI (4-3-3) is picked automatically; <span class="xi">●</span> = starting. Wage bill ' + money(L.wageBill(G)) + " / " + money(L.wageBudget(G)) + " per week.</p>" +
+      '<p class="muted">The best XI (4-3-3) is picked automatically; <span class="xi">●</span> = starting.<br>' + wageLine() + "</p>" +
       "<table><tr><th></th><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num hide-sm'>XP</th><th class='num'>GLS</th><th class='num hide-sm'>WAGE</th><th></th></tr>";
     list.forEach(function (p) {
       html += "<tr><td>" + (xiIds[p.id] ? '<span class="xi">●</span>' : "") + '</td><td><span class="pos ' + p.pos + '">' + p.pos + "</span></td><td>" + esc(p.name) +
@@ -145,12 +150,13 @@
 
   function tabTransfers() {
     var html = '<div class="card"><h3>TRANSFER LIST</h3><p class="muted">New players appear every round (more and better with a higher Scouting level). Signing costs Coaching Credits and the player\'s wages must fit your budget.<br>' +
-      "CC: <b class='gold'>" + G.cc + "</b> · Squad " + G.squad.length + "/" + L.SQUAD_MAX + " · Wages " + money(L.wageBill(G)) + " / " + money(L.wageBudget(G)) + "</p>" +
+      "You can overspend the budget by up to 15%, but each match over budget costs 1 CC per 5% over.<br>" +
+      "CC: <b class='gold'>" + G.cc + "</b> · Squad " + G.squad.length + "/" + L.SQUAD_MAX + "<br>" + wageLine() + "</p>" +
       "<table><tr><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num'>WAGE</th><th class='num'>COST</th><th></th></tr>";
     G.market.forEach(function (p) {
-      var err = L.canSign(G, p), star = p.ovr >= 85;
+      var err = L.canSign(G, p), star = p.ovr >= 85, feeAfter = L.overspendFeeWith(G, p.wage);
       html += '<tr><td><span class="pos ' + p.pos + '">' + p.pos + "</span></td><td>" + (star ? "<b class='gold'>★ " : "") + esc(p.name) + (star ? "</b>" : "") + "</td><td>" + starHtml(L.stars(p.ovr)) +
-        '</td><td class="num">' + p.ovr + '</td><td class="num hide-sm">' + p.pot + '</td><td class="num">' + p.age + '</td><td class="num">' + money(p.wage) + '</td><td class="num gold">' + p.cost +
+        '</td><td class="num">' + p.ovr + '</td><td class="num hide-sm">' + p.pot + '</td><td class="num">' + p.age + '</td><td class="num">' + money(p.wage) + (feeAfter && !err ? '<br><span class="bad">-' + feeAfter + ' CC/match</span>' : '') + '</td><td class="num gold">' + p.cost +
         ' CC</td><td><button class="small go" data-sign="' + p.id + '" ' + (err ? 'title="' + esc(err) + '"' : "") + ">SIGN</button></td></tr>";
     });
     return html + "</table></div>";
@@ -228,6 +234,8 @@
     Array.prototype.forEach.call(body.querySelectorAll("[data-sign]"), function (b) {
       b.onclick = function () {
         var p = G.market.filter(function (x) { return x.id === +b.dataset.sign; })[0];
+        var f = L.overspendFeeWith(G, p.wage);
+        if (f && !L.canSign(G, p) && !confirm("Signing " + p.name + " puts you over the wage budget: -" + f + " CC every match until you get back under it. Sign anyway?")) return;
         var err = L.sign(G, p.id); if (err) toast(err); else { toast(p.name + " signed!"); save(); } renderHub();
       };
     });
@@ -283,7 +291,7 @@
       '<div class="score">' + (r.home ? esc(club(G.clubId).id) + " " + r.us + " - " + r.them + " " + esc(r.opp.id) : esc(r.opp.id) + " " + r.them + " - " + r.us + " " + esc(club(G.clubId).id)) + "</div>";
     var mine = r.roundResults.filter(function (m) { return m.h === G.clubId || m.a === G.clubId; })[0];
     if (mine.scorers.length) html += "<p class='muted'>" + mine.scorers.map(function (s) { return s.min + "' " + esc(L.shortName(s.name)) + " (" + (s.side === "h" ? mine.h : mine.a) + ")"; }).join(" · ") + "</p>";
-    html += "<p>+" + r.ccEarned + " CC · Now " + ordinal(L.position(G, G.clubId)) + " with " + G.table[G.clubId].pts + " pts</p>";
+    html += "<p>" + (r.ccEarned >= 0 ? "+" : "") + r.ccEarned + " CC · Now " + ordinal(L.position(G, G.clubId)) + " with " + G.table[G.clubId].pts + " pts</p>";
     if (r.levelUps.length) html += "<p class='good'>▲ " + r.levelUps.map(esc).join("<br>▲ ") + "</p>";
     if (r.injuries.length) html += "<p class='bad'>✚ " + r.injuries.map(esc).join("<br>✚ ") + "</p>";
     if (r.notes.length) html += "<p class='muted'>" + r.notes.map(esc).join("<br>") + "</p>";
@@ -326,7 +334,7 @@
       var out = L.endSeason(G); save();
       var h2 = out.sacked
         ? "<h2 class='bad'>YOU'RE SACKED!</h2><p>The board expected: " + out.lastObjective.text + ". Finishing " + ordinal(out.rec.pos) + " wasn't good enough.</p><button class='big' id='mSack'>CHOOSE A NEW CLUB</button><button id='mStay'>IGNORE THE BOARD (keep playing)</button>"
-        : "<h2>NEW SEASON " + G.season + "-" + String(G.season + 1).slice(2) + "</h2><p>Season bonus: <b class='gold'>+" + out.bonus + " CC</b></p>";
+        : "<h2>NEW SEASON " + G.season + "-" + String(G.season + 1).slice(2) + "</h2><p>Season bonus: <b class='gold'>+" + out.bonus + " CC</b> · Wage budget +" + out.wageGrowth + "% (now " + money(L.wageBudget(G)) + ")</p>";
       h2 += "<p class='muted'><b>Player development:</b><br>" + (out.changes.map(esc).join("<br>") || "none") + "</p>";
       if (out.retired.length) h2 += "<p class='muted'><b>Retired:</b> " + out.retired.map(esc).join(", ") + "</p>";
       if (out.youth.length) h2 += "<p class='good'><b>Youth intake:</b><br>" + out.youth.map(esc).join("<br>") + "</p>";
