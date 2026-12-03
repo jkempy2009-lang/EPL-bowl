@@ -70,7 +70,7 @@ td.num, th.num { text-align: right; }
 .inj { color: #ff5050; }
 .xi { color: #f2d024; }
 .facility { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.lvl i { display: inline-block; width: 14px; height: 10px; margin-right: 2px; background: #2a3150; border: 1px solid #000; }
+.lvl i { display: inline-block; width: 12px; height: 10px; margin-right: 2px; background: #2a3150; border: 1px solid #000; }
 .lvl i.on { background: #7CFC00; }
 
 /* match */

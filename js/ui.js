@@ -138,7 +138,7 @@
     L.POSITIONS.forEach(function (p) { st.xi[p].forEach(function (x) { xiIds[x.id] = true; }); });
     var order = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
     var list = G.squad.slice().sort(function (a, b) { return (order[a.pos] - order[b.pos]) || (b.ovr - a.ovr); });
-    var need = 13 - G.facilities.training;
+    var need = L.FAC.xpNeed(G.facilities.training);
     var html = '<div class="card"><h3>SQUAD (' + G.squad.length + "/" + L.SQUAD_MAX + ")  ·  ATT " + st.att.toFixed(1) + "  ·  DEF " + st.def.toFixed(1) + "</h3>" +
       '<p class="muted">The best XI (4-3-3) is picked automatically; <span class="xi">●</span> = starting.<br>Contracts in their final year can be renewed for CC. Unrenewed players leave for free at the end of the season.</p>' +
       "<table><tr><th></th><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num hide-sm'>XP</th><th class='num'>GLS</th><th class='num'>CONTRACT</th><th></th></tr>";
@@ -168,9 +168,10 @@
     var html = '<div class="card"><h3>FACILITIES · CC: ' + G.cc + "</h3>";
     Object.keys(L.FACILITIES).forEach(function (k) {
       var f = L.FACILITIES[k], lv = G.facilities[k], lvl = "";
-      for (var i = 1; i <= 5; i++) lvl += '<i class="' + (i <= lv ? "on" : "") + '"></i>';
-      html += '<div class="card facility"><div><b>' + f.label + '</b><br><span class="lvl">' + lvl + '</span><br><span class="muted">' + f.desc + "</span></div>" +
-        (lv < 5 ? '<button class="gold" data-up="' + k + '">UPGRADE ' + L.upgradeCost(G, k) + " CC</button>" : "<span class='good'>MAX</span>") + "</div>";
+      for (var i = 1; i <= L.FAC_MAX; i++) lvl += '<i class="' + (i <= lv ? "on" : "") + '"></i>';
+      html += '<div class="card facility"><div><b>' + f.label + "</b> · LEVEL " + lv + "/" + L.FAC_MAX + '<br><span class="lvl">' + lvl + '</span><br><span class="muted">' + f.desc +
+        "<br>Now: <span class='good'>" + L.facEffect(k, lv) + "</span>" + (lv < L.FAC_MAX ? "<br>Next: " + L.facEffect(k, lv + 1) : "") + "</span></div>" +
+        (lv < L.FAC_MAX ? '<button class="gold" data-up="' + k + '">UPGRADE ' + L.upgradeCost(G, k) + " CC</button>" : "<span class='good'>MAX</span>") + "</div>";
     });
     return html + "</div>";
   }

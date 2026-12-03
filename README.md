@@ -17,7 +17,11 @@ Open `index.html` in a browser, or serve the folder with any static host (GitHub
   - Better-rated players are faster and more accurate. Better defences press and tackle harder, and their keepers save more.
 - **Star players:** earn Coaching Credits (CC) from wins, home crowds, press conferences and season bonuses. Spend them on players from the transfer list, which refreshes every round and includes ★ marquee players. You can sell players for CC.
 - **Contracts (no wages):** there is no wage budget, so the only squad limit is 20 players. Every player has a contract of 1–4 years. In a player's final year they show as EXPIRING, and you can renew them for CC: half their transfer price, for 3 more years, or 2 if they're 31 or older. The season-end screen gives you a last chance to renew. Anyone left unrenewed leaves on a free transfer.
-- **Facilities:** Training (XP and development), Medical (injuries), Stadium (+1 CC per home match for every 2 levels) and Scouting (better transfer targets and youth). Each goes up to level 5.
+- **Facilities (levels 1–10):** upgrading from level L to L+1 costs 6×L CC, so 270 CC takes one facility from 1 to 10. The Facilities screen shows the current and next-level effect.
+  - Training: a level-up every 12 XP at level 1, down to every 3 XP at level 10, plus up to +6 extra growth each summer.
+  - Medical: injury risk falls from 100% to 10% of the base rate, and players heal 1–4 games per round.
+  - Stadium: +1 CC per home match for every 2 levels (+5 at level 10).
+  - Scouting: the transfer list grows from 6 to 14 players. The chance of a star rises from 18% to 70%, star ratings go up to 97, and youth players come up rated as high as 80.
 - **Squad life:**
   - Players gain XP and level up towards their potential.
   - Players get injured, age, and retire.

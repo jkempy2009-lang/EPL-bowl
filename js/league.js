@@ -23,6 +23,27 @@ var L = (function () {
     stadium:  { label: "Stadium",         desc: "Extra coaching credits from every home match (+1 CC per 2 levels)." },
     scouting: { label: "Scouting Network", desc: "Better players appear on the transfer list and in youth intakes." }
   };
+  var FAC_MAX = 10;
+  // Facility effects by level (1..FAC_MAX). Every level helps; none of these break at the cap.
+  var FAC = {
+    xpNeed:      function (l) { return Math.max(3, 13 - l); },              // XP per level-up
+    summerBoost: function (l) { return l * 0.6; },                          // extra development for growing players
+    injuryMult:  function (l) { return Math.max(0.1, 1.1 - 0.1 * l); },      // x base injury chance
+    recovery:    function (l) { return 1 + Math.floor(l / 3); },             // games healed per round
+    homeCC:      function (l) { return Math.floor(l / 2); },                 // CC per home match
+    listSize:    function (l) { return Math.min(14, 5 + l); },
+    starChance:  function (l) { return Math.min(0.7, 0.12 + 0.06 * l); },
+    starTop:     function (l) { return Math.min(97, 89 + 0.8 * l); },
+    normalTop:   function (l) { return Math.min(92, 78 + 1.5 * l); },
+    youthTop:    function (l) { return Math.min(80, 64 + 1.6 * l); },
+    youthPot:    function (l) { return 18 + 2 * l; }
+  };
+  function facEffect(key, l) {
+    if (key === "training") return "Level-up every " + FAC.xpNeed(l) + " XP · up to +" + Math.floor(FAC.summerBoost(l)) + " extra growth each summer";
+    if (key === "medical") return "Injury risk " + Math.round(FAC.injuryMult(l) * 100) + "% · heal " + FAC.recovery(l) + " game" + (FAC.recovery(l) > 1 ? "s" : "") + " per round";
+    if (key === "stadium") return "+" + FAC.homeCC(l) + " CC per home match";
+    return FAC.listSize(l) + " players listed · " + Math.round(FAC.starChance(l) * 100) + "% star chance (up to " + Math.round(FAC.starTop(l)) + " OVR) · youth up to " + Math.round(FAC.youthTop(l)) + " OVR";
+  }
 
   // Goals model. Calibrated so a 38-game season gives realistic points spreads (see test/sim.js).
   var BASE_GOALS = 1.33, RATING_K = 0.034, HOME_ADV = 1.12, AWAY_ADV = 0.90;
@@ -261,11 +282,11 @@ var L = (function () {
 
   function refreshMarket(G) {
     var sc = G.facilities.scouting, list = [];
-    var n = 5 + sc;
+    var n = FAC.listSize(sc);
     for (var i = 0; i < n; i++) {
       var pos = pick(["GK", "DEF", "DEF", "MID", "MID", "MID", "FWD", "FWD", "FWD"]);
-      var top = Math.random() < 0.12 + 0.06 * sc;          // marquee "star" player
-      var o = top ? rand(84, 89 + sc * 1.6) : rand(64, 78 + sc * 2);
+      var top = Math.random() < FAC.starChance(sc);          // marquee "star" player
+      var o = top ? rand(84, FAC.starTop(sc)) : rand(64, FAC.normalTop(sc));
       var p = genPlayer(G, pos, o, top ? randi(22, 31) : randi(18, 33));
       p.cost = costFor(p.ovr, p.age); p.contract = randi(2, 4);
       list.push(p);
@@ -355,7 +376,7 @@ var L = (function () {
     var rep = { ccEarned: 0, injuries: [], levelUps: [], notes: [] };
     var ccGain = res === "W" ? 3 : res === "D" ? 1 : 0;
     if (home && G.fans >= 70) ccGain += 1;
-    if (home) ccGain += Math.floor(G.facilities.stadium / 2);
+    if (home) ccGain += FAC.homeCC(G.facilities.stadium);
     G.cc = Math.max(0, G.cc + ccGain); rep.ccEarned = ccGain;
     G.morale = clamp(G.morale + (res === "W" ? 6 : res === "D" ? 0 : -7), 5, 100);
     G.fans = clamp(G.fans + (res === "W" ? 2 : res === "D" ? 0 : -3), 5, 100);
@@ -363,9 +384,9 @@ var L = (function () {
     var xi = bestXI(G.squad), starters = [];
     POSITIONS.forEach(function (pos) { xi[pos].forEach(function (p) { if (!p.ghost) starters.push(p); }); });
     // recovery
-    G.squad.forEach(function (p) { if (p.injured > 0) { p.injured -= (G.facilities.medical >= 3 ? 2 : 1); if (p.injured <= 0) { p.injured = 0; rep.notes.push(shortName(p.name) + " is back from injury."); } } });
+    G.squad.forEach(function (p) { if (p.injured > 0) { p.injured -= FAC.recovery(G.facilities.medical); if (p.injured <= 0) { p.injured = 0; rep.notes.push(shortName(p.name) + " is back from injury."); } } });
     // XP & development
-    var need = 13 - G.facilities.training;
+    var need = FAC.xpNeed(G.facilities.training);
     starters.forEach(function (p) {
       p.apps = (p.apps || 0) + 1; p.seasonApps = (p.seasonApps || 0) + 1; p.xp += 1 + (res === "W" ? 1 : 0);
       if (p.xp >= need) {
@@ -374,7 +395,7 @@ var L = (function () {
       }
     });
     // injuries
-    var injChance = 0.022 * (1.25 - 0.15 * G.facilities.medical);
+    var injChance = 0.022 * FAC.injuryMult(G.facilities.medical);
     starters.forEach(function (p) {
       if (Math.random() < injChance) { p.injured = randi(1, 6); rep.injuries.push(shortName(p.name) + " injured (" + p.injured + " games)"); }
     });
@@ -413,7 +434,7 @@ var L = (function () {
   }
   function upgradeCost(G, key) { return G.facilities[key] * 6; }
   function upgrade(G, key) {
-    if (G.facilities[key] >= 5) return "Already at max level.";
+    if (G.facilities[key] >= FAC_MAX) return "Already at max level.";
     var c = upgradeCost(G, key); if (G.cc < c) return "Not enough coaching credits.";
     G.cc -= c; G.facilities[key]++; return null;
   }
@@ -440,7 +461,7 @@ var L = (function () {
       var d;
       if (p.age <= 21) d = randi(1, 5); else if (p.age <= 25) d = randi(0, 3); else if (p.age <= 29) d = randi(-1, 1);
       else if (p.age <= 32) d = randi(-3, 0); else d = randi(-5, -1);
-      if (d > 0) d += Math.floor(Math.random() * G.facilities.training * 0.6);
+      if (d > 0) d += Math.floor(Math.random() * FAC.summerBoost(G.facilities.training));
       var before = p.ovr;
       p.ovr = d > 0 ? Math.min(p.pot, p.ovr + d) : clamp(p.ovr + d, 40, 97);
       if (p.ovr !== before) changes.push(shortName(p.name) + " " + before + " > " + p.ovr);
@@ -453,8 +474,8 @@ var L = (function () {
     // Youth intake
     var youth = [];
     for (var i = 0; i < 2 && G.squad.length < SQUAD_MAX; i++) {
-      var y = genPlayer(G, pick(["DEF", "MID", "FWD", "MID", "FWD"]), rand(55, 64 + G.facilities.scouting * 2), randi(17, 18));
-      y.pot = clamp(y.ovr + randi(10, 18 + G.facilities.scouting * 3), y.ovr, 96);
+      var y = genPlayer(G, pick(["DEF", "MID", "FWD", "MID", "FWD"]), rand(55, FAC.youthTop(G.facilities.scouting)), randi(17, 18));
+      y.pot = clamp(y.ovr + randi(10, FAC.youthPot(G.facilities.scouting)), y.ovr, 96);
       y.contract = 3; G.squad.push(y); youth.push(y.name + " (" + y.pos + ", " + y.ovr + ", pot " + y.pot + ")");
     }
     // Make sure there are enough keepers / players
@@ -477,7 +498,7 @@ var L = (function () {
   }
 
   return {
-    ROUNDS: ROUNDS, SQUAD_MAX: SQUAD_MAX, POSITIONS: POSITIONS, FACILITIES: FACILITIES,
+    ROUNDS: ROUNDS, SQUAD_MAX: SQUAD_MAX, POSITIONS: POSITIONS, FACILITIES: FACILITIES, FAC_MAX: FAC_MAX, FAC: FAC, facEffect: facEffect,
     rand: rand, randi: randi, pick: pick, clamp: clamp, shortName: shortName, stars: stars,
     newGame: newGame, clubById: clubById, strength: strength, squadStrength: squadStrength, bestXI: bestXI,
     sortedTable: sortedTable, position: position, userFixture: userFixture, lambdas: lambdas,
