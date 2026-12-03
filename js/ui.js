@@ -29,14 +29,13 @@
     return '<span class="stars">' + s + "</span>";
   }
   function clubStars(c) { return L.stars((c.att + c.def) / 2); }
-  function money(k) { return k >= 1000 ? "£" + (k / 1000).toFixed(2) + "m" : "£" + k + "k"; }
   function ordinal(n) { var s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
   function formHtml(f) { return '<span class="form">' + f.map(function (r) { return '<span class="' + r + '">' + r + "</span>"; }).join("") + "</span>"; }
   function club(id) { return L.clubById(G, id); }
-  function wageLine() {
-    var bill = L.wageBill(G), bud = L.wageBudget(G), fee = L.overspendFee(G);
-    return "Wages <b>" + money(bill) + "</b> / budget " + money(bud) + " (hard limit " + money(L.wageLimit(G)) + ")" +
-      (fee ? " · <span class='bad'>OVER BUDGET: -" + fee + " CC per match</span>" : " · <span class='good'>" + money(bud - bill) + " room</span>");
+  function contractCell(p) {
+    var yrs = p.contract + (p.contract === 1 ? " yr" : " yrs");
+    if (p.contract > 1) return '<td class="num">' + yrs + "</td>";
+    return '<td class="num"><span class="bad">EXPIRING</span><br><button class="small gold" data-renew="' + p.id + '">RENEW ' + L.renewCost(p) + " CC</button></td>";
   }
   function bar(v, col) { return '<div class="bar"><i style="width:' + v + "%;background:" + col + '"></i></div>'; }
 
@@ -107,6 +106,10 @@
       '<button class="big" data-act="play">▶ PLAY MATCH</button>' +
       '<div style="text-align:center"><button class="go" data-act="sim">SIM MATCH</button><button data-act="sim5">SIM 5 ROUNDS</button><button data-act="simAll">SIM TO SEASON END</button></div></div>';
     html += '<div class="card"><h3>BOARD OBJECTIVE</h3><p>' + G.objective.text + "</p>" + miniTable() + "</div></div>";
+    var exp = L.expiring(G);
+    if (exp.length) html += '<div class="card"><h3>CONTRACTS EXPIRING</h3><p class="muted">' + exp.length + " player" + (exp.length > 1 ? "s are" : " is") +
+      " in the final year and will leave at the end of the season unless renewed: " + exp.map(function (p) { return esc(L.shortName(p.name)) + " (" + p.ovr + ", " + L.renewCost(p) + " CC)"; }).join(", ") +
+      '</p><button class="small" data-tabgo="squad">GO TO SQUAD</button></div>';
     if (G.lastReport) {
       var r = G.lastReport;
       html += '<div class="card"><h3>LAST RESULT · ROUND ' + r.round + "</h3><p>" + resultLine(r) + "</p></div>";
@@ -137,26 +140,25 @@
     var list = G.squad.slice().sort(function (a, b) { return (order[a.pos] - order[b.pos]) || (b.ovr - a.ovr); });
     var need = 13 - G.facilities.training;
     var html = '<div class="card"><h3>SQUAD (' + G.squad.length + "/" + L.SQUAD_MAX + ")  ·  ATT " + st.att.toFixed(1) + "  ·  DEF " + st.def.toFixed(1) + "</h3>" +
-      '<p class="muted">The best XI (4-3-3) is picked automatically; <span class="xi">●</span> = starting.<br>' + wageLine() + "</p>" +
-      "<table><tr><th></th><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num hide-sm'>XP</th><th class='num'>GLS</th><th class='num hide-sm'>WAGE</th><th></th></tr>";
+      '<p class="muted">The best XI (4-3-3) is picked automatically; <span class="xi">●</span> = starting.<br>Contracts in their final year can be renewed for CC. Unrenewed players leave for free at the end of the season.</p>' +
+      "<table><tr><th></th><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num hide-sm'>XP</th><th class='num'>GLS</th><th class='num'>CONTRACT</th><th></th></tr>";
     list.forEach(function (p) {
       html += "<tr><td>" + (xiIds[p.id] ? '<span class="xi">●</span>' : "") + '</td><td><span class="pos ' + p.pos + '">' + p.pos + "</span></td><td>" + esc(p.name) +
         (p.injured ? ' <span class="inj">✚' + p.injured + "</span>" : "") + (p.oop ? ' <span class="muted">(as ' + p.oop + ")</span>" : "") + "</td><td>" + starHtml(L.stars(p.ovr)) + '</td><td class="num">' + p.ovr +
         '</td><td class="num hide-sm">' + p.pot + '</td><td class="num">' + p.age + '</td><td class="num hide-sm">' + p.xp + "/" + need + '</td><td class="num">' + (p.seasonGoals || 0) +
-        '</td><td class="num hide-sm">' + money(p.wage) + '</td><td><button class="small warn" data-sell="' + p.id + '">SELL +' + L.sellValue(p) + "</button></td></tr>";
+        '</td>' + contractCell(p) + '<td><button class="small warn" data-sell="' + p.id + '">SELL +' + L.sellValue(p) + "</button></td></tr>";
     });
     return html + "</table></div>";
   }
 
   function tabTransfers() {
-    var html = '<div class="card"><h3>TRANSFER LIST</h3><p class="muted">New players appear every round (more and better with a higher Scouting level). Signing costs Coaching Credits and the player\'s wages must fit your budget.<br>' +
-      "You can overspend the budget by up to 15%, but each match over budget costs 1 CC per 5% over.<br>" +
-      "CC: <b class='gold'>" + G.cc + "</b> · Squad " + G.squad.length + "/" + L.SQUAD_MAX + "<br>" + wageLine() + "</p>" +
-      "<table><tr><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num'>WAGE</th><th class='num'>COST</th><th></th></tr>";
+    var html = '<div class="card"><h3>TRANSFER LIST</h3><p class="muted">New players appear every round (more and better with a higher Scouting level). Signing costs Coaching Credits. There are no wages; keep players by renewing their contracts for CC when they reach their final year.<br>' +
+      "CC: <b class='gold'>" + G.cc + "</b> · Squad " + G.squad.length + "/" + L.SQUAD_MAX + "</p>" +
+      "<table><tr><th>POS</th><th>NAME</th><th>RATING</th><th class='num'>OVR</th><th class='num hide-sm'>POT</th><th class='num'>AGE</th><th class='num'>CONTRACT</th><th class='num'>COST</th><th></th></tr>";
     G.market.forEach(function (p) {
-      var err = L.canSign(G, p), star = p.ovr >= 85, feeAfter = L.overspendFeeWith(G, p.wage);
+      var err = L.canSign(G, p), star = p.ovr >= 85;
       html += '<tr><td><span class="pos ' + p.pos + '">' + p.pos + "</span></td><td>" + (star ? "<b class='gold'>★ " : "") + esc(p.name) + (star ? "</b>" : "") + "</td><td>" + starHtml(L.stars(p.ovr)) +
-        '</td><td class="num">' + p.ovr + '</td><td class="num hide-sm">' + p.pot + '</td><td class="num">' + p.age + '</td><td class="num">' + money(p.wage) + (feeAfter && !err ? '<br><span class="bad">-' + feeAfter + ' CC/match</span>' : '') + '</td><td class="num gold">' + p.cost +
+        '</td><td class="num">' + p.ovr + '</td><td class="num hide-sm">' + p.pot + '</td><td class="num">' + p.age + '</td><td class="num">' + p.contract + " yrs" + '</td><td class="num gold">' + p.cost +
         ' CC</td><td><button class="small go" data-sign="' + p.id + '" ' + (err ? 'title="' + esc(err) + '"' : "") + ">SIGN</button></td></tr>";
     });
     return html + "</table></div>";
@@ -224,6 +226,7 @@
   function bindTab() {
     var body = $("tabBody");
     Array.prototype.forEach.call(body.querySelectorAll("[data-act]"), function (b) { b.onclick = function () { act(b.dataset.act); }; });
+    Array.prototype.forEach.call(body.querySelectorAll("[data-tabgo]"), function (b) { b.onclick = function () { tab = b.dataset.tabgo; renderHub(); }; });
     Array.prototype.forEach.call(body.querySelectorAll("[data-sell]"), function (b) {
       b.onclick = function () {
         var p = G.squad.filter(function (x) { return x.id === +b.dataset.sell; })[0];
@@ -234,13 +237,23 @@
     Array.prototype.forEach.call(body.querySelectorAll("[data-sign]"), function (b) {
       b.onclick = function () {
         var p = G.market.filter(function (x) { return x.id === +b.dataset.sign; })[0];
-        var f = L.overspendFeeWith(G, p.wage);
-        if (f && !L.canSign(G, p) && !confirm("Signing " + p.name + " puts you over the wage budget: -" + f + " CC every match until you get back under it. Sign anyway?")) return;
         var err = L.sign(G, p.id); if (err) toast(err); else { toast(p.name + " signed!"); save(); } renderHub();
       };
     });
+    bindRenew(body, renderHub);
     Array.prototype.forEach.call(body.querySelectorAll("[data-up]"), function (b) {
       b.onclick = function () { var err = L.upgrade(G, b.dataset.up); if (err) toast(err); else { toast("Upgraded!"); save(); } renderHub(); };
+    });
+  }
+
+  function bindRenew(root, after) {
+    Array.prototype.forEach.call(root.querySelectorAll("[data-renew]"), function (b) {
+      b.onclick = function () {
+        var p = G.squad.filter(function (x) { return x.id === +b.dataset.renew; })[0];
+        var err = L.renew(G, p.id);
+        if (err) toast(err); else { toast(p.name + " signs a " + p.contract + "-year deal!"); save(); }
+        after();
+      };
     });
   }
 
@@ -328,14 +341,22 @@
     var html = "<h2>SEASON " + G.season + "-" + String(G.season + 1).slice(2) + " FINAL</h2>" +
       "<p>Champions: " + crest(champ, "sm") + "<b class='gold'>" + esc(champ.name) + "</b> (" + t[0].pts + " pts)</p>" +
       "<p>You finished <b>" + ordinal(pos) + "</b> with " + G.table[G.clubId].pts + " points. Objective: " + G.objective.text + ".</p>" +
-      "<p class='bad'>Relegated: " + rel.map(esc).join(", ") + "</p>" + "<button class='big' id='mNext'>CONTINUE</button>";
+      "<p class='bad'>Relegated: " + rel.map(esc).join(", ") + "</p>";
+    var exp = L.expiring(G);
+    if (exp.length) {
+      html += "<h3 class='gold'>LAST CHANCE: EXPIRING CONTRACTS (CC: " + G.cc + ")</h3><p class='muted'>These players leave for free when you continue unless you renew them now.</p><table>" +
+        exp.map(function (p) { return '<tr><td><span class="pos ' + p.pos + '">' + p.pos + "</span></td><td>" + esc(p.name) + '</td><td class="num">' + p.ovr + '</td><td class="num">age ' + p.age + "</td>" + contractCell(p) + "</tr>"; }).join("") + "</table>";
+    }
+    html += "<button class='big' id='mNext'>CONTINUE</button>";
     modal(html);
+    bindRenew($("modalBox"), seasonEnd);
     $("mNext").onclick = function () {
       var out = L.endSeason(G); save();
       var h2 = out.sacked
         ? "<h2 class='bad'>YOU'RE SACKED!</h2><p>The board expected: " + out.lastObjective.text + ". Finishing " + ordinal(out.rec.pos) + " wasn't good enough.</p><button class='big' id='mSack'>CHOOSE A NEW CLUB</button><button id='mStay'>IGNORE THE BOARD (keep playing)</button>"
-        : "<h2>NEW SEASON " + G.season + "-" + String(G.season + 1).slice(2) + "</h2><p>Season bonus: <b class='gold'>+" + out.bonus + " CC</b> · Wage budget +" + out.wageGrowth + "% (now " + money(L.wageBudget(G)) + ")</p>";
+        : "<h2>NEW SEASON " + G.season + "-" + String(G.season + 1).slice(2) + "</h2><p>Season bonus: <b class='gold'>+" + out.bonus + " CC</b></p>";
       h2 += "<p class='muted'><b>Player development:</b><br>" + (out.changes.map(esc).join("<br>") || "none") + "</p>";
+      if (out.departed.length) h2 += "<p class='bad'><b>Left on free transfers:</b> " + out.departed.map(esc).join(", ") + "</p>";
       if (out.retired.length) h2 += "<p class='muted'><b>Retired:</b> " + out.retired.map(esc).join(", ") + "</p>";
       if (out.youth.length) h2 += "<p class='good'><b>Youth intake:</b><br>" + out.youth.map(esc).join("<br>") + "</p>";
       h2 += "<p>New objective: <b>" + G.objective.text + "</b></p>";

@@ -20,7 +20,7 @@ var L = (function () {
   var FACILITIES = {
     training: { label: "Training Ground", desc: "Players gain XP faster and develop more each summer." },
     medical:  { label: "Medical Centre",  desc: "Fewer injuries and quicker recoveries." },
-    stadium:  { label: "Stadium",         desc: "+10% wage budget per level and extra coaching credits from home crowds." },
+    stadium:  { label: "Stadium",         desc: "Extra coaching credits from every home match (+1 CC per 2 levels)." },
     scouting: { label: "Scouting Network", desc: "Better players appear on the transfer list and in youth intakes." }
   };
 
@@ -35,7 +35,6 @@ var L = (function () {
   function genName() { return pick(FIRST_NAMES) + " " + pick(LAST_NAMES); }
   function shortName(n) { var p = n.split(" "); return p.length > 1 ? p[0][0] + ". " + p.slice(1).join(" ") : n; }
 
-  function wageFor(ovr) { return Math.round(Math.pow(2, (ovr - 60) / 8.5) * 20); } // £k per week (95 OVR ≈ £350k)
   function costFor(ovr, age) {
     var c = Math.pow(Math.max(0, ovr - 58) / 5, 1.6) + 1;
     if (age <= 22) c *= 1.15; else if (age >= 31) c *= 0.7;
@@ -49,7 +48,7 @@ var L = (function () {
     var growth = age <= 20 ? randi(6, 18) : age <= 23 ? randi(2, 10) : age <= 26 ? randi(0, 4) : 0;
     return {
       id: G ? G.nextId++ : 0, name: genName(), pos: pos, ovr: ovr, pot: clamp(ovr + growth, ovr, 97),
-      age: age, wage: wageFor(ovr), xp: 0, goals: 0, apps: 0, injured: 0, seasonGoals: 0
+      age: age, contract: randi(1, 4), xp: 0, goals: 0, apps: 0, injured: 0, seasonGoals: 0
     };
   }
 
@@ -67,14 +66,14 @@ var L = (function () {
     // Each squad has one marquee player a few points above the club level.
     var att = squad.filter(function (p) { return p.pos === "FWD" || p.pos === "MID"; });
     var star = att.reduce(function (b, p) { return p.ovr > b.ovr ? p : b; });
-    star.ovr = clamp(star.ovr + 3, 45, 97); star.pot = Math.max(star.pot, star.ovr); star.wage = wageFor(star.ovr);
+    star.ovr = clamp(star.ovr + 3, 45, 97); star.pot = Math.max(star.pot, star.ovr);
     // Nudge squad so its computed strength matches the club's real-world rating.
     for (var iter = 0; iter < 6; iter++) {
       var s = squadStrength(squad, 60);
       var dA = club.att - s.att, dD = club.def - s.def;
       squad.forEach(function (p) {
         var d = p.pos === "FWD" ? dA : p.pos === "MID" ? (dA + dD) / 2 : dD;
-        p.ovr = clamp(Math.round(p.ovr + d), 45, 97); p.pot = Math.max(p.pot, p.ovr); p.wage = wageFor(p.ovr);
+        p.ovr = clamp(Math.round(p.ovr + d), 45, 97); p.pot = Math.max(p.pot, p.ovr);
       });
     }
     return squad;
@@ -212,7 +211,7 @@ var L = (function () {
 
   function newGame(clubId, difficulty) {
     var G = {
-      version: 2, season: 2026, round: 0, clubId: clubId, difficulty: difficulty || "normal",
+      version: 3, season: 2026, round: 0, clubId: clubId, difficulty: difficulty || "normal",
       nextId: 1, cc: 6, morale: 65, history: [], news: [], formMod: {},
       facilities: { training: 1, medical: 1, stadium: 1, scouting: 1 }
     };
@@ -221,7 +220,6 @@ var L = (function () {
     var club = clubById(G, clubId);
     G.fans = club.fans;
     G.squad = genSquad(G, club);
-    G.wageBase = Math.round(wageBill(G) * WAGE_HEADROOM);
     G.objective = objectiveFor(rankOfClub(G.clubs, clubId));
     startSeason(G);
     return G;
@@ -238,23 +236,26 @@ var L = (function () {
     G.seasonOver = false;
   }
 
-  // Wage structure: a generous budget (50% above the starting bill), +10% per stadium level,
-  // growing each season with success. It is a SOFT cap: you may overspend up to 115% of the
-  // budget, but every match over budget costs coaching credits (1 CC per 5% over).
-  var WAGE_HEADROOM = 1.5, WAGE_HARD = 1.15;
-  function wageBudget(G) { return Math.round(G.wageBase * (1 + 0.1 * (G.facilities.stadium - 1))); }
-  function wageLimit(G) { return Math.round(wageBudget(G) * WAGE_HARD); }
-  function wageBill(G) { return G.squad.reduce(function (s, p) { return s + p.wage; }, 0); }
-  function overspendFee(G) { var o = wageBill(G) / wageBudget(G) - 1; return o > 0 ? Math.ceil(o * 100 / 5) : 0; }
-  function overspendFeeWith(G, extra) { var o = (wageBill(G) + extra) / wageBudget(G) - 1; return o > 0 ? Math.ceil(o * 100 / 5) : 0; }
+  // Contracts: no wages. Every player has a contract (years left). In a player's final year you can
+  // renew for coaching credits; unrenewed players leave on a free at the end of the season.
+  function renewCost(p) { return Math.max(1, Math.round(costFor(p.ovr, p.age) * 0.5)); }
+  function renewYears(p) { return p.age >= 31 ? 2 : 3; }
+  function renew(G, id) {
+    var p = G.squad.filter(function (x) { return x.id === id; })[0];
+    if (!p) return "Player not found.";
+    if (p.contract > 1) return "Only players in the final year of their contract can be renewed.";
+    var c = renewCost(p); if (G.cc < c) return "Not enough coaching credits (" + c + " CC needed).";
+    G.cc -= c; p.contract += renewYears(p); G.morale = clamp(G.morale + 1, 5, 100);
+    return null;
+  }
+  function expiring(G) { return G.squad.filter(function (p) { return p.contract <= 1; }); }
 
-  // Upgrade saves made before the wage rework.
+  // Upgrade older saves (wage system removed, contracts added).
   function migrate(G) {
-    if ((G.version || 1) >= 2) return G;
-    G.squad.forEach(function (p) { if (p.wage > 10) p.wage = wageFor(p.ovr); });
-    (G.market || []).forEach(function (p) { p.wage = wageFor(p.ovr); });
-    G.wageBase = Math.round(wageBill(G) * WAGE_HEADROOM);
-    G.version = 2;
+    if ((G.version || 1) >= 3) return G;
+    G.squad.concat(G.market || []).forEach(function (p) { delete p.wage; if (p.contract == null) p.contract = randi(1, 4); });
+    delete G.wageBase;
+    G.version = 3;
     return G;
   }
 
@@ -266,7 +267,7 @@ var L = (function () {
       var top = Math.random() < 0.12 + 0.06 * sc;          // marquee "star" player
       var o = top ? rand(84, 89 + sc * 1.6) : rand(64, 78 + sc * 2);
       var p = genPlayer(G, pos, o, top ? randi(22, 31) : randi(18, 33));
-      p.cost = costFor(p.ovr, p.age);
+      p.cost = costFor(p.ovr, p.age); p.contract = randi(2, 4);
       list.push(p);
     }
     G.market = list.sort(function (a, b) { return b.ovr - a.ovr; });
@@ -354,9 +355,7 @@ var L = (function () {
     var rep = { ccEarned: 0, injuries: [], levelUps: [], notes: [] };
     var ccGain = res === "W" ? 3 : res === "D" ? 1 : 0;
     if (home && G.fans >= 70) ccGain += 1;
-    if (home && G.facilities.stadium >= 4) ccGain += 1;
-    var fee = overspendFee(G);
-    if (fee) { ccGain -= fee; rep.notes.push("Wage overspend: -" + fee + " CC"); }
+    if (home) ccGain += Math.floor(G.facilities.stadium / 2);
     G.cc = Math.max(0, G.cc + ccGain); rep.ccEarned = ccGain;
     G.morale = clamp(G.morale + (res === "W" ? 6 : res === "D" ? 0 : -7), 5, 100);
     G.fans = clamp(G.fans + (res === "W" ? 2 : res === "D" ? 0 : -3), 5, 100);
@@ -371,7 +370,7 @@ var L = (function () {
       p.apps = (p.apps || 0) + 1; p.seasonApps = (p.seasonApps || 0) + 1; p.xp += 1 + (res === "W" ? 1 : 0);
       if (p.xp >= need) {
         p.xp -= need;
-        if (p.ovr < p.pot) { p.ovr++; p.wage = Math.max(p.wage, wageFor(p.ovr) * 0.9 | 0); rep.levelUps.push(shortName(p.name) + " improved to " + p.ovr); }
+        if (p.ovr < p.pot) { p.ovr++; rep.levelUps.push(shortName(p.name) + " improved to " + p.ovr); }
       }
     });
     // injuries
@@ -392,7 +391,6 @@ var L = (function () {
   function canSign(G, p) {
     if (G.squad.length >= SQUAD_MAX) return "Squad is full (" + SQUAD_MAX + "). Sell someone first.";
     if (G.cc < p.cost) return "Not enough coaching credits.";
-    if (wageBill(G) + p.wage > wageLimit(G)) return "Would break the wage limit (115% of budget). Sell a player or upgrade the stadium.";
     return null;
   }
   function sign(G, id) {
@@ -429,9 +427,12 @@ var L = (function () {
     var sacked = G.objective.pos === 17 ? pos >= 18 : pos > G.objective.pos + 5;
     var bonus = pos === 1 ? 20 : pos <= 4 ? 10 : pos <= G.objective.pos ? 6 : 2;
     G.cc += bonus;
-    // The board raises the wage budget every summer, more after a good season.
-    var growth = 1.04 + (pos <= G.objective.pos ? 0.06 : 0) + (pos === 1 ? 0.05 : 0);
-    G.wageBase = Math.round(G.wageBase * growth);
+    // Contracts: unrenewed players in their final year leave; everyone else's deal runs down a year.
+    var departed = [];
+    G.squad = G.squad.filter(function (p) {
+      if (p.contract <= 1) { departed.push(shortName(p.name) + " (" + p.pos + ", " + p.ovr + ")"); return false; }
+      p.contract--; return true;
+    });
     // Ageing, development and retirements
     var changes = [], retired = [];
     G.squad.forEach(function (p) {
@@ -454,7 +455,7 @@ var L = (function () {
     for (var i = 0; i < 2 && G.squad.length < SQUAD_MAX; i++) {
       var y = genPlayer(G, pick(["DEF", "MID", "FWD", "MID", "FWD"]), rand(55, 64 + G.facilities.scouting * 2), randi(17, 18));
       y.pot = clamp(y.ovr + randi(10, 18 + G.facilities.scouting * 3), y.ovr, 96);
-      y.wage = 10; G.squad.push(y); youth.push(y.name + " (" + y.pos + ", " + y.ovr + ", pot " + y.pot + ")");
+      y.contract = 3; G.squad.push(y); youth.push(y.name + " (" + y.pos + ", " + y.ovr + ", pot " + y.pot + ")");
     }
     // Make sure there are enough keepers / players
     while (G.squad.filter(function (p) { return p.pos === "GK"; }).length < 2) G.squad.push(genPlayer(G, "GK", rand(60, 70), randi(20, 30)));
@@ -472,7 +473,7 @@ var L = (function () {
     var lastObjective = G.objective;
     G.objective = objectiveFor(newRank);
     startSeason(G);
-    return { rec: rec, sacked: sacked, bonus: bonus, wageGrowth: Math.round((growth - 1) * 100), changes: changes, retired: retired, youth: youth, lastObjective: lastObjective };
+    return { rec: rec, sacked: sacked, bonus: bonus, departed: departed, changes: changes, retired: retired, youth: youth, lastObjective: lastObjective };
   }
 
   return {
@@ -482,7 +483,7 @@ var L = (function () {
     sortedTable: sortedTable, position: position, userFixture: userFixture, lambdas: lambdas,
     prepareMatch: prepareMatch, resolveOppAttack: resolveOppAttack, simUserAttack: simUserAttack,
     recordUserGoal: recordUserGoal, finishMatch: finishMatch, applyPress: applyPress,
-    wageBudget: wageBudget, wageBill: wageBill, wageLimit: wageLimit, overspendFee: overspendFee, overspendFeeWith: overspendFeeWith, migrate: migrate, canSign: canSign, sign: sign, sell: sell, sellValue: sellValue,
+    renew: renew, renewCost: renewCost, renewYears: renewYears, expiring: expiring, migrate: migrate, canSign: canSign, sign: sign, sell: sell, sellValue: sellValue,
     upgrade: upgrade, upgradeCost: upgradeCost, endSeason: endSeason, simMatch: simMatch,
     expectedGoals: expectedGoals, costFor: costFor
   };
