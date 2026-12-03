@@ -77,7 +77,7 @@
     var c = club(G.clubId), pos = L.position(G, G.clubId), st = L.squadStrength(G.squad, G.morale);
     var played = G.table[G.clubId].p;
     $("hubHead").innerHTML = crest(c) +
-      '<div class="ttl">' + esc(c.name).toUpperCase() + '<br><span class="muted">' + G.season + "-" + String(G.season + 1).slice(2) + " · Round " + Math.min(G.round + 1, 38) + "/38</span></div>" +
+      '<div class="ttl">' + esc(c.name).toUpperCase() + '<br><span class="muted">' + G.season + "-" + String(G.season + 1).slice(2) + " · Round " + Math.min(G.round + 1, 38) + "/38 · build v6</span></div>" +
       '<div class="stat">POS<b>' + (played ? ordinal(pos) : "-") + "</b></div>" +
       '<div class="stat">RATING<b>' + starHtml(L.stars((st.att + st.def) / 2)) + "</b></div>" +
       '<div class="stat">CC<b class="gold">' + G.cc + "</b></div>" +
